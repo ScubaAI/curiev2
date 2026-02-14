@@ -1,0 +1,59 @@
+FAVICON.ICO PLACEHOLDER FILE
+============================
+
+This is a placeholder file. You need to replace this with an actual favicon.ico file.
+
+WHAT IS A FAVICON?
+------------------
+A favicon is a small icon (typically 16x16, 32x32, or 48x48 pixels) that appears in:
+- Browser tabs
+- Bookmarks
+- Browser history
+- Mobile home screen shortcuts
+
+HOW TO GENERATE A FAVICON.ICO:
+------------------------------
+
+Option 1: Online Generators (Recommended for quick setup)
+- https://favicon.io/ - Generate from text, image, or emoji
+- https://realfavicongenerator.net/ - Comprehensive generator for all platforms
+- https://www.favicon-generator.org/ - Classic generator
+
+Option 2: From an SVG or PNG
+1. Create or use an existing logo (SVG preferred)
+2. Use an online converter like:
+   - https://cloudconvert.com/png-to-ico
+   - https://icoconvert.com/
+3. Download the generated .ico file
+4. Replace this file with the downloaded favicon.ico
+
+Option 3: Using ImageMagick (Command Line)
+```bash
+# From PNG
+convert logo.png -resize 32x32 favicon.ico
+
+# From SVG
+convert logo.svg -resize 32x32 favicon.ico
+```
+
+Option 4: Using Node.js Packages
+```bash
+npm install --save-dev favicons
+# or
+npm install --save-dev sharp
+```
+
+RECOMMENDED SIZES:
+-----------------
+- 16x16 (browser tab)
+- 32x32 (browser tab, high DPI)
+- 48x48 (Windows taskbar)
+- 180x180 (Apple Touch Icon - save as apple-touch-icon.png)
+
+CURIEV2 BRANDING:
+----------------
+- Primary Color: Emerald/Teal (#10B981 or similar)
+- Theme: Medical/Healthcare
+- Consider using a medical cross, heart, or similar healthcare symbol
+
+After generating your favicon.ico, delete this file and place the actual favicon.ico here.

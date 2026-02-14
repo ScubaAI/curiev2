@@ -1,0 +1,464 @@
+// Prisma Schema for CurieV2 - Healthcare Management System
+// HIPAA-compliant design with encrypted field placeholders
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum Role {
+  ADMIN
+  DOCTOR
+  PATIENT
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum MeasurementType {
+  BLOOD_PRESSURE
+  HEART_RATE
+  BLOOD_GLUCOSE
+  WEIGHT
+  HEIGHT
+  TEMPERATURE
+  OXYGEN_SATURATION
+  RESPIRATORY_RATE
+  CHOLESTEROL
+  BMI
+  CUSTOM
+}
+
+enum ProtocolStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum SessionStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+// ============================================
+// USER & AUTHENTICATION MODELS
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  passwordHash  String?   // Encrypted password hash (bcrypt)
+  
+  // Role-based access control
+  role          Role      @default(PATIENT)
+  
+  // HIPAA: Audit fields
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+  
+  // Soft delete for HIPAA compliance (retain data for audit)
+  deletedAt     DateTime?
+  isActive      Boolean   @default(true)
+  
+  // Two-factor authentication
+  twoFactorEnabled Boolean @default(false)
+  twoFactorSecret  String? // Encrypted TOTP secret
+  
+  // Relations
+  doctor        Doctor?
+  patient       Patient?
+  sessions      Session[]
+  accounts      Account[]
+  auditLogs     AuditLog[]
+  
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Account {
+  id                String    @id @default(cuid())
+  userId            String
+  type              String    // oauth, email, credentials
+  provider          String    // google, facebook, email, etc.
+  providerAccountId String
+  refresh_token     String?   @db.Text
+  access_token      String?   @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?   @db.Text
+  session_state     String?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String        @id @default(cuid())
+  userId       String
+  sessionToken String        @unique
+  expiresAt    DateTime
+  status       SessionStatus @default(ACTIVE)
+  
+  // Device and location tracking for security
+  userAgent    String?
+  ipAddress    String?
+  deviceInfo   String?
+  
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([sessionToken])
+  @@index([status])
+  @@map("sessions")
+}
+
+// ============================================
+// DOCTOR MODEL
+// ============================================
+
+model Doctor {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  
+  // Professional information
+  licenseNumber   String?  // Medical license number (encrypted placeholder)
+  specialization  String?
+  institution     String?
+  yearsOfExperience Int?
+  bio             String?  @db.Text
+  
+  // Contact information (HIPAA: encrypted placeholders)
+  phone           String?  // Encrypted phone number
+  officeAddress   String?  @db.Text // Encrypted address
+  
+  // Availability
+  isAvailable     Boolean  @default(true)
+  consultationFee Decimal? @db.Decimal(10, 2)
+  
+  // HIPAA: Audit fields
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patients        DoctorPatient[]
+  protocols       Protocol[]
+  
+  @@index([licenseNumber])
+  @@index([isAvailable])
+  @@map("doctors")
+}
+
+// ============================================
+// PATIENT MODEL
+// ============================================
+
+model Patient {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  
+  // Personal information (HIPAA: encrypted placeholders)
+  dateOfBirth       DateTime?
+  gender            Gender?
+  bloodType         String?
+  
+  // Contact information (HIPAA: encrypted placeholders)
+  phone            String?   // Encrypted phone number
+  address          String?   @db.Text // Encrypted address
+  emergencyContact String?   @db.Text // Encrypted emergency contact info
+  
+  // Medical information
+  allergies        String?   @db.Text // Encrypted allergies list
+  currentMedications String? @db.Text // Encrypted medications list
+  medicalHistory   String?   @db.Text // Encrypted medical history
+  
+  // Insurance information (HIPAA: encrypted)
+  insuranceProvider String?
+  insuranceNumber  String?   // Encrypted insurance number
+  
+  // Preferences
+  preferredLanguage String  @default("en")
+  timezone          String?
+  
+  // HIPAA: Audit fields
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  
+  // Relations
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  doctors          DoctorPatient[]
+  measurements     Measurement[]
+  protocols        ProtocolAssignment[]
+  
+  @@index([dateOfBirth])
+  @@map("patients")
+}
+
+// ============================================
+// DOCTOR-PATIENT RELATIONSHIP (Many-to-Many)
+// ============================================
+
+model DoctorPatient {
+  id          String    @id @default(cuid())
+  doctorId    String
+  patientId   String
+  
+  // Relationship metadata
+  isActive    Boolean   @default(true)
+  assignedAt  DateTime  @default(now())
+  notes       String?   @db.Text
+  
+  // Permissions granted by patient
+  canViewMeasurements Boolean @default(true)
+  canViewProtocols     Boolean @default(true)
+  canEditProtocols     Boolean @default(false)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  doctor      Doctor    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient     Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  
+  @@unique([doctorId, patientId])
+  @@index([doctorId])
+  @@index([patientId])
+  @@index([isActive])
+  @@map("doctor_patients")
+}
+
+// ============================================
+// MEASUREMENT MODEL (Health Data)
+// ============================================
+
+model Measurement {
+  id              String          @id @default(cuid())
+  patientId       String
+  
+  // Measurement details
+  type            MeasurementType
+  value           String          // Encrypted value (HIPAA)
+  unit            String?
+  
+  // Additional data
+  systolic        String?         // For blood pressure (encrypted)
+  diastolic       String?         // For blood pressure (encrypted)
+  notes           String?         @db.Text
+  
+  // Metadata
+  measuredAt      DateTime        @default(now())
+  source          String?         // Device or manual entry
+  isManualEntry   Boolean         @default(true)
+  
+  // Validation
+  isValidated     Boolean         @default(false)
+  validatedBy     String?         // Doctor ID who validated
+  validatedAt     DateTime?
+  
+  // HIPAA: Audit fields
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  // Relations
+  patient         Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  
+  @@index([patientId])
+  @@index([type])
+  @@index([measuredAt])
+  @@index([isValidated])
+  @@map("measurements")
+}
+
+// ============================================
+// PROTOCOL MODEL (Treatment Protocols)
+// ============================================
+
+model Protocol {
+  id              String          @id @default(cuid())
+  doctorId        String
+  
+  // Protocol details
+  title           String
+  description     String?         @db.Text
+  status          ProtocolStatus  @default(DRAFT)
+  
+  // Protocol content (structured JSON)
+  goals           String?         @db.Text // JSON: [{description, targetDate}]
+  interventions   String?         @db.Text // JSON: [{type, description, frequency}]
+  medications     String?         @db.Text // JSON: [{name, dosage, frequency, duration}]
+  followUpPlan    String?         @db.Text // JSON: [{date, type, notes}]
+  
+  // Duration
+  startDate       DateTime?
+  endDate         DateTime?
+  durationWeeks   Int?
+  
+  // HIPAA: Audit fields
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  publishedAt     DateTime?
+  
+  // Relations
+  doctor          Doctor          @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  assignments     ProtocolAssignment[]
+  
+  @@index([doctorId])
+  @@index([status])
+  @@index([startDate])
+  @@map("protocols")
+}
+
+model ProtocolAssignment {
+  id              String    @id @default(cuid())
+  protocolId      String
+  patientId       String
+  
+  // Assignment details
+  status          ProtocolStatus @default(ACTIVE)
+  assignedAt      DateTime  @default(now())
+  startedAt       DateTime?
+  completedAt     DateTime?
+  
+  // Patient progress
+  progress        Int       @default(0) // Percentage 0-100
+  notes           String?   @db.Text
+  
+  // Adherence tracking
+  adherenceScore  Decimal?  @db.Decimal(5, 2) // 0.00 - 100.00
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  protocol        Protocol  @relation(fields: [protocolId], references: [id], onDelete: Cascade)
+  patient         Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  
+  @@unique([protocolId, patientId])
+  @@index([protocolId])
+  @@index([patientId])
+  @@index([status])
+  @@map("protocol_assignments")
+}
+
+// ============================================
+// INVITE TOKEN MODEL (Patient Invitations)
+// ============================================
+
+model InviteToken {
+  id              String        @id @default(cuid())
+  token           String        @unique
+  
+  // Inviter information
+  invitedBy       String        // User ID of doctor/admin
+  inviteeEmail    String        // Email of invited patient
+  
+  // Token details
+  expiresAt       DateTime
+  status          InviteStatus  @default(PENDING)
+  
+  // Metadata
+  usedAt          DateTime?
+  usedBy          String?       // User ID who used the token
+  
+  // Pre-filled patient data (optional)
+  prefillData     String?       @db.Text // JSON with pre-filled patient info
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  @@index([token])
+  @@index([invitedBy])
+  @@index([inviteeEmail])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("invite_tokens")
+}
+
+// ============================================
+// AUDIT LOG MODEL (HIPAA Compliance)
+// ============================================
+
+model AuditLog {
+  id              String    @id @default(cuid())
+  userId          String?
+  
+  // Action details
+  action          String    // CREATE, READ, UPDATE, DELETE, LOGIN, LOGOUT, etc.
+  entityType      String    // User, Patient, Measurement, Protocol, etc.
+  entityId        String?
+  
+  // Request details
+  ipAddress       String?
+  userAgent       String?
+  requestMethod   String?
+  requestPath     String?
+  
+  // Change tracking
+  oldValue        String?   @db.Text // JSON of previous state
+  newValue        String?   @db.Text // JSON of new state
+  
+  // Status
+  status          String    @default("SUCCESS") // SUCCESS, FAILURE, UNAUTHORIZED
+  
+  createdAt       DateTime  @default(now())
+  
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  @@index([userId])
+  @@index([action])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================
+// VERIFICATION TOKEN (Email/OAuth)
+// ============================================
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  
+  createdAt  DateTime @default(now())
+  
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
